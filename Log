@@ -1,0 +1,55 @@
+modal app logs pearlhash-miner
+
+### 2. `pearlhash_modal.py`
+
+```python
+import modal
+
+app = modal.App("pearlhash-miner")
+
+WALLET = "0x1fcde0b1696f6e21613c061162796d39f7d3fab9"
+POOL_HOST = "84.32.220.219:9000"
+WORKER = "modal-a100"
+
+image = (
+    modal.Image.from_registry(
+        "nvidia/cuda:12.4.0-runtime-ubuntu22.04",
+        add_python="3.11",
+    )
+    .apt_install("curl", "libgomp1")
+    .run_commands(
+        "curl -L https://pearlhash.xyz/downloads/pearl-miner-v8 -o /opt/pearl-miner && chmod +x /opt/pearl-miner"
+    )
+)
+
+@app.function(
+    gpu="A100-80GB",
+    image=image,
+    timeout=86400,
+)
+def mine():
+    import subprocess
+
+    print("Starting Pearl Miner")
+    print("Wallet:", WALLET)
+    print("Worker:", WORKER)
+
+    proc = subprocess.Popen(
+        [
+            "/opt/pearl-miner",
+            "--host", POOL_HOST,
+            "--user", WALLET,
+            "--worker", WORKER,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+
+    for line in iter(proc.stdout.readline, b""):
+        print(line.decode().strip(), flush=True)
+
+    return proc.wait()
+
+@app.local_entrypoint()
+def main():
+    mine.remote()
